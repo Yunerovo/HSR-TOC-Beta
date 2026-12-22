@@ -6,13 +6,19 @@
 
 这是非官方的《崩坏：星穹铁道》玩家工具。本仓库用于分发内测包、查阅说明和反馈问题。
 
-[查看内测下载](https://github.com/Yunerovo/HSR-TOC-Beta/releases) · [阅读 v0.1.0-beta 说明](notes/v0.1.0-beta.md) · [提交反馈](https://github.com/Yunerovo/HSR-TOC-Beta/issues/new/choose)
+[查看内测下载](https://github.com/Yunerovo/HSR-TOC-Beta/releases) · [阅读 v0.1.1-beta 说明](notes/v0.1.1-beta.md) · [提交反馈](https://github.com/Yunerovo/HSR-TOC-Beta/issues/new/choose)
 
 ## 下载和启动
 
-1. 到 **Releases** 找到标有 **Pre-release** 的内测版。若列表为空，说明暂未开放下载。
+1. 在 **Releases** 找到以版本号开头的 Windows 内测版。「角色立绘资源包」只含图片。
 2. 展开 **Assets**，下载 `HSR-Timeline-Solver-windows-x64.zip`。同名 `.sha256` 文件供校验使用。**Code → Download ZIP** 和 **Source code** 压缩包都不含程序。
 3. 完整解压到自己有写入权限的新文件夹。保留 `assets`，双击 `HSR-Timeline-Solver.exe`。更多操作见包内的 `README-使用说明.md`。
+
+## 角色立绘
+
+从 v0.1.1-beta 起，首次打开时，若缺少立绘，程序会弹窗并自动下载 99 张角色立绘，约 362 MiB，建议预留 800 MiB 空间。可选「后台下载」继续排轴。选择「取消下载」后，重启不再自动下载。到「设置 → 角色立绘」可继续下载。断网时使用头像，不影响计算。
+
+也可[手动下载立绘包](https://github.com/Yunerovo/HSR-TOC-Beta/releases/download/portraits/HSR-Portraits.zip)，将其中的「角色立绘」文件夹解压到程序旁。已有手动立绘优先使用。新版第一次启动前，可将旧目录中自动安装的 `local/portraits-v1` 复制到新目录的 `local` 下，避免重复下载。
 
 ## 第一次找打法
 
