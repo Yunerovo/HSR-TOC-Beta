@@ -1,0 +1,30 @@
+name: Public distribution
+run-name: Verify public downloads · ${{ github.event_name }}
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+  schedule:
+    - cron: "23 1 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'Yunerovo/HSR-TOC-Beta' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test distribution rules
+        run: python3 -I -B .github/distribution/test_verify.py
+      - name: Verify public tree, feed and anonymous downloads
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: python3 -I -B -u .github/distribution/verify.py

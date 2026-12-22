@@ -4,6 +4,8 @@
 
 **Windows x64 · 本机计算 · 支持离线使用**
 
+[![公开下载巡检](https://github.com/Yunerovo/HSR-TOC-Beta/actions/workflows/distribution.yml/badge.svg?branch=main)](https://github.com/Yunerovo/HSR-TOC-Beta/actions/workflows/distribution.yml)
+
 这是非官方的《崩坏：星穹铁道》玩家工具。本仓库用于分发内测包、查阅说明和反馈问题。
 
 [查看内测下载](https://github.com/Yunerovo/HSR-TOC-Beta/releases) · [阅读 v0.1.1-beta 说明](notes/v0.1.1-beta.md) · [提交反馈](https://github.com/Yunerovo/HSR-TOC-Beta/issues/new/choose)
@@ -43,6 +45,12 @@
 ## 更新和备份
 
 可在「设置」手动检查更新。升级前退出程序，保留旧目录。将新版解压到新目录，只复制旧目录中已有的 `my_roster.json`、`my_account.json`、`my_battle.json` 到新程序旁。核对角色和阵容，再重新搜轴。若迁移异常，可退出新版并从原目录启动旧版。
+
+## 下载校验
+
+[公开下载巡检](https://github.com/Yunerovo/HSR-TOC-Beta/actions/workflows/distribution.yml)在发布、编辑版本、推送到主分支时运行，也可手动触发。每天北京时间 09:23 计划复查更新列表、最新 Windows 包和立绘包。手动运行或主分支推送还会下载检查更新列表中的历史版本。
+
+巡检会匿名下载并核对 SHA-256、文件清单、程序版本和 GitHub 生成的源码归档。运行记录中的摘要列出了实际检查的版本和校验值。巡检只检查分发文件，不运行程序，也不验证游戏计算结果。
 
 ## 反馈问题
 

@@ -1,0 +1,251 @@
+"""Anonymous checks of published files. Never extract archives or execute downloads."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from zipfile import ZipFile
+
+REPO = "Yunerovo/HSR-TOC-Beta"
+SITE = "https://github.com/" + REPO
+FEED = "https://api.github.com/repos/" + REPO + "/releases"
+APP = "HSR-Timeline-Solver"
+WINDOWS = APP + "-windows-x64.zip"
+ART = "HSR-Portraits.zip"
+MIB = 1024 * 1024
+# Independent baselines from public, previously verified downloads.
+PINS = {
+    "portraits": "d4fffbbfc7030d63463e6a19c581998b9ab1290bc5d82f79370877ea4b0daba7",
+    "v0.1.0-beta": "bf618c0cdf9f7dc8921fd22018bc57c45e2724c79faa075503b1be288a47ec99",
+    "v0.1.1-beta": "b61d7160035779fae9a2b7ff43317515e9b3791f5ae7e47f9b036c7d715e007d",
+}
+# Hash of sorted public image paths, NUL separators and binary image digests.
+IMAGE_SET = "83ea2cd992d85e3789f05c5c63b1dec54f511cd2478c26a93094f47a27015012"
+TAG = r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta(?:\.([1-9][0-9]*))?)?"
+PUBLIC_FILES = {
+    "README.md", "images/replay.png", ".github/workflows/distribution.yml",
+    ".github/distribution/verify.py", ".github/distribution/test_verify.py",
+    ".github/ISSUE_TEMPLATE/01-calculation.md", ".github/ISSUE_TEMPLATE/02-search.md",
+    ".github/ISSUE_TEMPLATE/03-desktop.md", ".github/ISSUE_TEMPLATE/04-suggestion.md",
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def public_file(name):
+    return name in PUBLIC_FILES or bool(re.fullmatch(r"notes/" + TAG + r"\.md", name))
+
+
+def check_repository():
+    index = subprocess.check_output(["git", "ls-files", "--stage", "-z"])
+    for record in index.rstrip(b"\0").split(b"\0"):
+        meta, path = record.split(b"\t", 1)
+        require(meta.startswith(b"100644 ") and public_file(path.decode()),
+                "Unexpected tracked file or mode in public checkout")
+    print("Public checkout matches the distribution file list")
+
+
+def version(tag):
+    match = re.fullmatch(TAG, tag)
+    require(match is not None, "Unsupported release tag")
+    major, minor, patch, beta, serial = match.groups()
+    key = int(major), int(minor), int(patch), int(beta is None), int(serial or 0)
+    require(max(key) < 2**32, "Version component out of range")
+    return key
+
+
+def download(url, dest, limit):
+    # Anonymous requests only. Never log temporary redirect URLs or response bodies.
+    for attempt in range(3):
+        try:
+            request = Request(url, headers={"User-Agent": "Public-distribution-check"})
+            with urlopen(request, timeout=60) as response, dest.open("wb") as out:
+                require(response.status == 200 and response.url.startswith("https://"),
+                        "Unexpected HTTP response")
+                while chunk := response.read(MIB):
+                    require(out.tell() + len(chunk) <= limit, "Download exceeds size limit")
+                    out.write(chunk)
+                length = response.headers.get("Content-Length")
+                if length and out.tell() != int(length):
+                    raise OSError("Truncated download")
+            return
+        except OSError as error:
+            status = error.code if isinstance(error, HTTPError) else type(error).__name__
+            if status in (403, 429) or attempt == 2:
+                raise RuntimeError(f"Anonymous download failed ({status}) at {url}") from None
+            time.sleep(5 * (attempt + 1))
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def validate_release(row):
+    tag = row["tag_name"]
+    kind = ART if tag == "portraits" else WINDOWS
+    if kind == WINDOWS:
+        version(tag)
+        require(row["prerelease"] is ("-beta" in tag), "Incorrect prerelease flag")
+    require(row["draft"] is False and row["html_url"] == f"{SITE}/releases/tag/{tag}",
+            "Invalid public release page")
+    items = row["assets"]
+    expected = {kind, kind + ".sha256"}
+    require(len(items) == 2 and {a["name"] for a in items} == expected,
+            f"{tag}: expected only the ZIP and checksum")
+    for asset in items:
+        name = asset["name"]
+        require(asset["browser_download_url"] == f"{SITE}/releases/download/{tag}/{name}",
+                f"{tag}: unexpected download link")
+        require(asset["state"] == "uploaded" and 0 < asset["size"] <=
+                (512 * MIB if name == kind else 256), f"{tag}: missing or invalid upload")
+        require(re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""),
+                f"{tag}: invalid server digest")
+        if name == kind and tag in PINS:
+            require(asset["digest"] == "sha256:" + PINS[tag], f"{tag}: pinned ZIP changed")
+    return tag
+
+
+def select(feed, event):
+    require(isinstance(feed, list) and feed, "Empty release feed")
+    releases = {validate_release(row): row for row in feed}
+    require(len(releases) == len(feed), "Duplicate release tag")
+    versions = set(releases) - {"portraits"}
+    require(versions, "No desktop release visible to the updater")
+    latest = max(versions, key=version)
+    require(version(latest) >= version("v0.1.1-beta"), "Update feed regressed")
+    if event:
+        require(event in releases, "Published release missing from the public feed")
+    return latest, releases
+
+
+def zip_files(archive, budget):
+    entries = archive.infolist()
+    require(len(entries) <= 1200 and sum(i.file_size for i in entries) <= budget,
+            "Unexpected archive size")
+    seen = set()
+    for entry in entries:
+        name = entry.filename
+        require(name == entry.orig_filename and "\\" not in name and ":" not in name
+                and all(part not in ("", ".", "..") for part in name.split("/"))
+                and name.casefold() not in seen and 0 < entry.file_size <= 64 * MIB
+                and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG),
+                "Invalid or duplicate archive member")
+        seen.add(name.casefold())
+    return sorted(entry.filename for entry in entries)
+
+
+def check_program(data, tag):
+    offset = int.from_bytes(data[60:64], "little")
+    require(data.startswith(b"MZ") and data[offset:offset+6] == b"PE\0\0\x64\x86",
+            "Expected a Windows x64 application")
+    found = re.findall(rb'const APP_VERSION = "(v[0-9a-z.-]+)"', data)
+    require(set(found) == {tag.encode()}, "Desktop version does not match its release tag")
+
+
+def inspect_package(path, tag):
+    art = tag == "portraits"
+    with ZipFile(path) as archive:
+        names = zip_files(archive, (512 if art else 256) * MIB)
+        require(len(names) == (99 if art else 1102), "Unexpected ZIP member count")
+        images = hashlib.sha256()
+        for name in names:
+            data = archive.read(name)  # Includes CRC validation.
+            if art:
+                require(re.fullmatch(r"角色立绘/[^/]+\.(png|webp)", name),
+                        "Unexpected portrait file")
+            elif name == f"{APP}/{APP}.exe":
+                check_program(data, tag)
+            elif name == f"{APP}/README-使用说明.md":
+                require(data.decode("utf-8-sig").startswith("# 星铁排轴计算器使用说明"),
+                        "Unexpected player guide")
+            else:
+                require(name.startswith(APP + "/assets/"), "Unexpected file in desktop ZIP")
+                images.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
+        if not art:
+            require(f"{APP}/{APP}.exe" in names and f"{APP}/README-使用说明.md" in names
+                    and images.hexdigest() == IMAGE_SET, "Desktop image manifest changed")
+
+
+def check_source(tag, temp):
+    path = temp / "public-source.zip"
+    download(f"{SITE}/archive/refs/tags/{tag}.zip", path, 8 * MIB)
+    with ZipFile(path) as archive:
+        # GitHub adds directory entries and a tag-specific root.
+        files = [m for m in archive.infolist() if not m.is_dir()]
+        require(len(files) < 500 and sum(m.file_size for m in files) < 16 * MIB,
+                "Unexpected public source archive size")
+        paths = set()
+        for entry in files:
+            root, _, name = entry.filename.partition("/")
+            require(root == REPO.split("/")[1] + "-" + tag.removeprefix("v")
+                    and public_file(name) and name not in paths
+                    and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG),
+                    "Unexpected content in GitHub source archive")
+            paths.add(name)
+        require("README.md" in paths and archive.testzip() is None, "Invalid public source ZIP")
+
+
+def check_downloads(row, temp):
+    tag = row["tag_name"]
+    name = ART if tag == "portraits" else WINDOWS
+    print(f"Checking {tag} · {name}")
+    for asset in row["assets"]:
+        path = temp / asset["name"]
+        download(asset["browser_download_url"], path, asset["size"])
+        require(path.stat().st_size == asset["size"] and
+                "sha256:" + digest(path) == asset["digest"], f"{tag}: server digest mismatch")
+    checksum = digest(temp / name)
+    require((temp / (name + ".sha256")).read_bytes() == f"{checksum}  {name}\n".encode(),
+            f"{tag}: checksum file mismatch")
+    inspect_package(temp / name, tag)
+    check_source(tag, temp)
+    print(f"OK {tag} · SHA-256 {checksum}")
+    return f"- {tag} · {name} · {(temp / name).stat().st_size:,} bytes · SHA-256 {checksum}"
+
+
+def main():
+    check_repository()
+    event = os.getenv("EVENT_TAG", "")
+    with tempfile.TemporaryDirectory() as folder:
+        temp = Path(folder)
+        page = temp / "releases.json"
+        download(FEED, page, 2 * MIB)
+        latest, releases = select(json.loads(page.read_bytes()), event)
+        print(f"Newest update visible to players: {latest}")
+        # The updater reads the first page. Fixed artwork may eventually age off it.
+        if "portraits" not in releases:
+            download(FEED + "/tags/portraits", page, 256 * 1024)
+            row = json.loads(page.read_bytes())
+            require(validate_release(row) == "portraits", "Missing portrait release")
+            releases["portraits"] = row
+        selected = {latest, "portraits"}
+        if event:
+            selected.add(event)
+        if os.getenv("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch"):
+            selected.update(releases)
+        report = [f"## Public downloads · {latest}", ""]
+        for tag in sorted(selected, reverse=True):
+            report.append(check_downloads(releases[tag], temp))
+        summary = os.getenv("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as out:
+                out.write("\n".join(report) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(f"Distribution verification failed: {error}", file=sys.stderr)
+        sys.exit(1)
