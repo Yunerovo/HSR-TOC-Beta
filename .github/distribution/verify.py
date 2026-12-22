@@ -22,6 +22,7 @@ ART = "HSR-Portraits.zip"
 MIB = 1024 * 1024
 # Independent baselines from public, previously verified downloads.
 PINS = {
+    "v0.1.2-beta": "2201de1527f74856e81757eacd95516eb5b0687cce38f5365b3aeaff70548a56",
     "portraits": "d4fffbbfc7030d63463e6a19c581998b9ab1290bc5d82f79370877ea4b0daba7",
     "v0.1.0-beta": "bf618c0cdf9f7dc8921fd22018bc57c45e2724c79faa075503b1be288a47ec99",
     "v0.1.1-beta": "b61d7160035779fae9a2b7ff43317515e9b3791f5ae7e47f9b036c7d715e007d",
