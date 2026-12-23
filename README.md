@@ -8,7 +8,13 @@
 
 这是非官方的《崩坏：星穹铁道》玩家工具。本仓库用于分发内测包、查阅说明和反馈问题。
 
-[查看内测下载](https://github.com/Yunerovo/HSR-TOC-Beta/releases) · [阅读 v0.1.2-beta 说明](notes/v0.1.2-beta.md) · [提交反馈](https://github.com/Yunerovo/HSR-TOC-Beta/issues/new/choose)
+[查看内测下载](https://github.com/Yunerovo/HSR-TOC-Beta/releases) · [阅读 v0.1.4-beta 说明](notes/v0.1.4-beta.md) · [提交反馈](https://github.com/Yunerovo/HSR-TOC-Beta/issues/new/choose)
+
+## v0.1.4-beta · 异相仲裁立绘与关卡选择
+
+在「AI排轴 → 挑战关卡」选择骑士一至三、将杀王棋或绝境。关卡名称与立绘分栏显示，新增 16 组敌人图片。八关共 31 组敌人立绘和头像，随程序内置。到「演练时间轴 → 敌人立绘」可分波次、分阶段查看。
+
+[版本说明](notes/v0.1.4-beta.md)包含从 v0.1.2-beta 升级的主要变化。可下载的版本以 [Releases](https://github.com/Yunerovo/HSR-TOC-Beta/releases) 中已发布的 Windows 安装包为准。
 
 ## 下载和启动
 
@@ -45,7 +51,7 @@
 
 ## 怎么看成绩
 
-- 模型把恰好 150 行动值计入 1T，250 计入 2T。搜不到 0T 仍可能有其他解法。自动续打只展示一局，不能据此判断 1T 达成率。
+- 星启在 150 行动值进入 1T，250 进入 2T。异相仲裁首轮为 300 行动值，换波不重置行动条。搜不到 0T 仍可能有其他解法。自动续打只展示一局，不能据此判断 1T 达成率。
 - 模型达成率按全部验证局计算，无法按计划出手的局也计入分母。即使模拟全部成功，也请在游戏内核对同刻出手顺序、受击回能和存活情况。
 - 分享一局用「复制排轴文件」生成的 `.hsrplan`。想让朋友用同一队伍和样本复验，请用「导出作业 JSON」。两类文件都包含队伍与配装，分享前请确认内容。
 
