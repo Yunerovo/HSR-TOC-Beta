@@ -4,8 +4,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
-from zipfile import ZipFile
+from unittest.mock import Mock, patch
+from zipfile import ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify as ci
@@ -92,6 +92,90 @@ class ReleaseChecks(unittest.TestCase):
         ci.check_program(data, "v0.1.1-beta")
         with self.assertRaises(ValueError):
             ci.check_program(data, "v0.1.2-beta")
+
+    def test_injected_build_version(self):
+        exe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b'PE\0\0\x64\x86'
+        page = b'const APP_VERSION = "v0.8.2"'
+        injected = b"v0.1.6-beta" + ci.REPO.encode()
+        ci.check_program(exe + injected + page, "v0.1.6-beta")
+        for bad in (page + b"v0.1.6-beta", injected, injected + page + b"v0.1.5-beta" + ci.REPO.encode()):
+            with self.assertRaises(ValueError):
+                ci.check_program(exe + bad, "v0.1.6-beta")
+        with self.assertRaises(ValueError):
+            ci.check_program(exe + injected + page, "v0.8.2")
+
+    def test_follow_archive_limits(self):
+        def entry(name, size):
+            item = ZipInfo(name)
+            item.file_size = size
+            return item
+
+        archive = Mock()
+        archive.infolist.return_value = [entry(ci.CV2, 83 * ci.MIB), entry(ci.EMPTY_MARKER, 0)]
+        self.assertEqual(len(ci.zip_files(archive, 384 * ci.MIB, follow=True)), 2)
+        with self.assertRaises(ValueError):
+            ci.zip_files(archive, 256 * ci.MIB)
+        for name, size in ((ci.CV2, 97 * ci.MIB), ("other.dll", 65 * ci.MIB),
+                           ("other", 0), (ci.EMPTY_MARKER, 1), ("../other", 1)):
+            archive.infolist.return_value = [entry(name, size)]
+            with self.assertRaises(ValueError):
+                ci.zip_files(archive, 384 * ci.MIB, follow=True)
+        archive.infolist.return_value = [entry(str(i), 1) for i in range(2277)]
+        ci.zip_files(archive, 384 * ci.MIB, follow=True)
+        with self.assertRaises(ValueError):
+            ci.zip_files(archive, 256 * ci.MIB)
+        for count, size in ((2401, 1), (7, 60 * ci.MIB)):
+            archive.infolist.return_value = [entry(str(i), size) for i in range(count)]
+            with self.assertRaisesRegex(ValueError, "archive size"):
+                ci.zip_files(archive, 384 * ci.MIB, follow=True)
+
+    def test_follow_manifest_rejects_missing_changed_or_extra_files(self):
+        tag = "v0.1.6-beta"
+        name = ci.FOLLOW + "Follow.exe"
+        images = {ci.APP + f"/assets/{i}.png": b"image" for i in range(1100)}
+        def manifest(items):
+            h = hashlib.sha256()
+            for path, data in sorted(items.items()):
+                h.update(path.encode() + b"\0" + hashlib.sha256(data).digest())
+            return h.hexdigest()
+
+        good = {name: b"helper"}
+        exe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b'PE\0\0\x64\x86'
+        with tempfile.TemporaryDirectory() as folder, patch.object(ci, "IMAGE_SET", manifest(images)), \
+                patch.dict(ci.FOLLOW_SETS, {tag: manifest(good)}):
+            package = Path(folder) / "mock.zip"
+            for bundle in (good, {}, {name: b"changed"}, {**good, ci.FOLLOW + "my_account.json": b"{}"}):
+                with ZipFile(package, "w") as out:
+                    out.writestr(f"{ci.APP}/{ci.APP}.exe", exe + f'const APP_VERSION = "{tag}"'.encode())
+                    out.writestr(f"{ci.APP}/README-使用说明.md", "# 星铁排轴计算器使用说明")
+                    for k, v in {**images, **bundle}.items():
+                        out.writestr(k, v)
+                if bundle == good:
+                    ci.inspect_package(package, tag)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Follow component"):
+                        ci.inspect_package(package, tag)
+
+    def test_metadata_fallback_never_authenticates_downloads(self):
+        error = ci.HTTPError(ci.FEED, 403, "limited", {}, None)
+        with patch.dict(ci.os.environ, FEED_TOKEN="dummy"), patch.object(ci, "urlopen", side_effect=error), \
+                patch.object(ci.http.client, "HTTPSConnection") as connect, tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "feed"
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"[]"
+            ci.download(ci.FEED, target, 100)
+            self.assertEqual(target.read_bytes(), b"[]")
+            connect.assert_called_once_with("api.github.com", timeout=60)
+            with self.assertRaises(RuntimeError):
+                ci.download(ci.SITE + "/releases/download/tag/file.zip", target, 100)
+            connect.assert_called_once()
+            response.status = 302
+            with self.assertRaises(ValueError):
+                ci.download(ci.FEED, target, 100)
+            response.status = 200
+            with self.assertRaises(ValueError):
+                ci.download(ci.FEED, target, 1)
 
 
 if __name__ == "__main__":

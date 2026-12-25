@@ -26,5 +26,6 @@ jobs:
         run: python3 -I -B .github/distribution/test_verify.py
       - name: Verify public tree, feed and anonymous downloads
         env:
+          FEED_TOKEN: ${{ github.token }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
         run: python3 -I -B -u .github/distribution/verify.py
