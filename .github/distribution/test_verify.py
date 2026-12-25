@@ -30,6 +30,23 @@ class ReleaseChecks(unittest.TestCase):
         self.assertEqual(ci.select(rows, "v0.1.2-beta.2")[0], "v0.1.2-beta.10")
         self.assertEqual(ci.select(rows + [sample("v0.1.2")], "")[0], "v0.1.2")
 
+    def test_incremental_art_is_pinned_and_not_an_app(self):
+        art = sample("portraits")
+        art.update(tag_name=ci.ART_V2, prerelease=True, html_url=f"{ci.SITE}/releases/tag/{ci.ART_V2}")
+        art["assets"] = [
+            dict(name=name, state="uploaded", size=10, digest="sha256:" + checksum,
+                 browser_download_url=f"{ci.SITE}/releases/download/{ci.ART_V2}/{name}")
+            for package, checksum in ci.ART_DIGESTS.items()
+            for name in (package, package + ".sha256")
+        ]
+        self.assertEqual(ci.select([art, sample("portraits"), sample("v0.2.0")], "")[0], "v0.2.0")
+        for changes in ({"assets": art["assets"][:2]}, {"prerelease": False}):
+            with self.assertRaises(ValueError):
+                ci.validate_release({**art, **changes})
+        art["assets"][2]["digest"] = "sha256:" + "0" * 64
+        with self.assertRaises(ValueError):
+            ci.validate_release(art)
+
     def test_missing_or_regressed_update(self):
         for rows in ([], [sample("portraits")], [sample("v0.1.0-beta")]):
             with self.assertRaises(ValueError):

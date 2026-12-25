@@ -20,6 +20,14 @@ FEED = "https://api.github.com/repos/" + REPO + "/releases"
 APP = "HSR-Timeline-Solver"
 WINDOWS = APP + "-windows-x64.zip"
 ART = "HSR-Portraits.zip"
+ART_V2 = "portraits-v2"
+FULL = "HSR-Portraits-101.zip"
+PATCH = "HSR-Portraits-99-to-101.zip"
+ART_PACKS = {"portraits": {ART: 99}, ART_V2: {FULL: 101, PATCH: 2}}
+ART_DIGESTS = {
+    FULL: "fbeb9ee2506bd5305c8b3b0121d39a58120fbf59e9f66c8e077b1989f365156c",
+    PATCH: "fa66a7279aaa482c3028be3c7a239fe665dbd876e7d0fb0ced1fc9c7b067b6b3",
+}
 MIB = 1024 * 1024
 # Independent baselines from public, previously verified downloads.
 PINS = {
@@ -90,10 +98,13 @@ def version(tag):
     return key
 
 
+FEED_URLS = {FEED} | {FEED + "/tags/" + tag for tag in ART_PACKS}
+
+
 def release_metadata(url, dest, limit):
     # Shared runners can exhaust the anonymous API quota. Only the fixed
     # metadata endpoints may use the read-only job token, never redirects.
-    require(url in (FEED, FEED + "/tags/portraits"), "Unexpected API endpoint")
+    require(url in FEED_URLS, "Unexpected API endpoint")
     conn = http.client.HTTPSConnection("api.github.com", timeout=60)
     try:
         conn.request("GET", url.removeprefix("https://api.github.com"), headers={
@@ -126,7 +137,7 @@ def download(url, dest, limit):
             return
         except OSError as error:
             status = error.code if isinstance(error, HTTPError) else type(error).__name__
-            if (status in (403, 429) and url in (FEED, FEED + "/tags/portraits")
+            if (status in (403, 429) and url in FEED_URLS
                     and os.getenv("FEED_TOKEN")):
                 print(f"Anonymous API HTTP {status}; using read-only release metadata")
                 return release_metadata(url, dest, limit)
@@ -146,26 +157,29 @@ def image_set(tag):
 
 def validate_release(row):
     tag = row["tag_name"]
-    kind = ART if tag == "portraits" else WINDOWS
-    if kind == WINDOWS:
+    archives = ART_PACKS.get(tag, {WINDOWS: None})
+    if tag == ART_V2:
+        require(row["prerelease"] is True, "Artwork must not replace the latest app")
+    if tag not in ART_PACKS:
         version(tag)
         require(row["prerelease"] is ("-beta" in tag), "Incorrect prerelease flag")
     require(row["draft"] is False and row["html_url"] == f"{SITE}/releases/tag/{tag}",
             "Invalid public release page")
     items = row["assets"]
-    expected = {kind, kind + ".sha256"}
-    require(len(items) == 2 and {a["name"] for a in items} == expected,
-            f"{tag}: expected only the ZIP and checksum")
+    expected = {file for name in archives for file in (name, name + ".sha256")}
+    require(len(items) == len(expected) and {a["name"] for a in items} == expected,
+            f"{tag}: unexpected archives or checksums")
     for asset in items:
         name = asset["name"]
         require(asset["browser_download_url"] == f"{SITE}/releases/download/{tag}/{name}",
                 f"{tag}: unexpected download link")
         require(asset["state"] == "uploaded" and 0 < asset["size"] <=
-                (512 * MIB if name == kind else 256), f"{tag}: missing or invalid upload")
+                (512 * MIB if name in archives else 256), f"{tag}: missing or invalid upload")
         require(re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""),
                 f"{tag}: invalid server digest")
-        if name == kind and tag in PINS:
-            require(asset["digest"] == "sha256:" + PINS[tag], f"{tag}: pinned ZIP changed")
+        pin = ART_DIGESTS.get(name) if tag == ART_V2 else PINS.get(tag)
+        if name in archives and pin:
+            require(asset["digest"] == "sha256:" + pin, f"{tag}: pinned ZIP changed")
     return tag
 
 
@@ -173,7 +187,7 @@ def select(feed, event):
     require(isinstance(feed, list) and feed, "Empty release feed")
     releases = {validate_release(row): row for row in feed}
     require(len(releases) == len(feed), "Duplicate release tag")
-    versions = set(releases) - {"portraits"}
+    versions = set(releases) - ART_PACKS.keys()
     require(versions, "No desktop release visible to the updater")
     latest = max(versions, key=version)
     require(version(latest) >= version("v0.1.1-beta"), "Update feed regressed")
@@ -221,7 +235,7 @@ def check_program(data, tag):
 
 
 def inspect_package(path, tag):
-    art = tag == "portraits"
+    art = tag in ART_PACKS
     with ZipFile(path) as archive:
         follow = not art and version(tag) >= version("v0.1.6-beta")
         budget = (512 if art else 384 if follow else 256) * MIB
@@ -230,7 +244,11 @@ def inspect_package(path, tag):
         sync = not art and version(tag) >= version("v0.2.0-beta")
         require({n for n in names if n.startswith(SYNC)} == (SYNC_FILES if sync else set()),
                 "Unexpected or missing game sync files")
-        expected, manifest = (99, None) if art else image_set(tag)
+        if tag == ART_V2:
+            require(path.name in ART_PACKS[tag], "Unexpected portrait package")
+            added = {"角色立绘/艾莲.png", "角色立绘/耀嘉音.png"}
+            require(added <= set(names), "Missing 4.8 portraits")
+        expected, manifest = (ART_PACKS[tag].get(path.name, 99), None) if art else image_set(tag)
         require(base_count == expected, "Unexpected ZIP member count")
         images = hashlib.sha256()
         helper = hashlib.sha256()
@@ -284,23 +302,26 @@ def check_source(tag, temp):
 
 def check_downloads(row, temp):
     tag = row["tag_name"]
-    name = ART if tag == "portraits" else WINDOWS
-    print(f"Checking {tag} · {name}")
+    print(f"Checking {tag}")
     for asset in row["assets"]:
         path = temp / asset["name"]
         download(asset["browser_download_url"], path, asset["size"])
         require(path.stat().st_size == asset["size"] and
                 "sha256:" + digest(path) == asset["digest"], f"{tag}: server digest mismatch")
-    checksum = digest(temp / name)
-    require((temp / (name + ".sha256")).read_bytes() == f"{checksum}  {name}\n".encode(),
-            f"{tag}: checksum file mismatch")
-    try:
-        inspect_package(temp / name, tag)
-        check_source(tag, temp)
-    except ValueError as exc:
-        raise ValueError(f"{tag}: {exc}") from exc
-    print(f"OK {tag} · SHA-256 {checksum}")
-    return f"- {tag} · {name} · {(temp / name).stat().st_size:,} bytes · SHA-256 {checksum}"
+    lines = []
+    for name in ART_PACKS.get(tag, {WINDOWS: None}):
+        checksum = digest(temp / name)
+        require((temp / (name + ".sha256")).read_bytes() == f"{checksum}  {name}\n".encode(),
+                f"{tag}: checksum file mismatch")
+        try:
+            inspect_package(temp / name, tag)
+        except ValueError as exc:
+            raise ValueError(f"{tag}: {name}: {exc}") from exc
+        print(f"OK {tag} · {name} · SHA-256 {checksum}")
+        lines.append(f"- {tag} · {name} · {(temp / name).stat().st_size:,} bytes · SHA-256 {checksum}")
+    check_source(tag, temp)
+    return "\n".join(lines)
+
 
 
 def main():
@@ -319,6 +340,8 @@ def main():
             require(validate_release(row) == "portraits", "Missing portrait release")
             releases["portraits"] = row
         selected = {latest, "portraits"}
+        if ART_V2 in releases:
+            selected.add(ART_V2)
         if event:
             selected.add(event)
         if os.getenv("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch"):
