@@ -23,6 +23,7 @@ ART = "HSR-Portraits.zip"
 MIB = 1024 * 1024
 # Independent baselines from public, previously verified downloads.
 PINS = {
+    "v0.2.0": "0748b44f97ff150957a50f7aafd4b87096c86f3cb4f791581e697c8c2c392d0f",
     "v0.1.6-beta": "2ef211d960045ea15a1a82fe33f6e4f90ecdaed10e529012cd64e9edaa0e4d6a",
     "v0.1.5-beta": "1545eb4d5cfa4fb6382a8c6fc5f110a941f47ba7aab8d89b070df0c2bd926b69",
     "v0.1.2-beta": "2201de1527f74856e81757eacd95516eb5b0687cce38f5365b3aeaff70548a56",
@@ -30,19 +31,32 @@ PINS = {
     "v0.1.0-beta": "bf618c0cdf9f7dc8921fd22018bc57c45e2724c79faa075503b1be288a47ec99",
     "v0.1.1-beta": "b61d7160035779fae9a2b7ff43317515e9b3791f5ae7e47f9b036c7d715e007d",
 }
-# Hash of sorted public image paths, NUL separators and binary image digests.
-IMAGE_SET = "83ea2cd992d85e3789f05c5c63b1dec54f511cd2478c26a93094f47a27015012"
+# Number of files outside follow/ and sync/, then the hash of sorted public image
+# paths, NUL separators and binary image digests. Newest entry first.
+IMAGE_SETS = [
+    ("v0.2.0-beta", 1118, "72751a6e75a1a4b7a15948475c77011bce3de12813020e11047847a10ef7e35a"),
+    ("v0.1.0-beta", 1102, "83ea2cd992d85e3789f05c5c63b1dec54f511cd2478c26a93094f47a27015012"),
+]
 TAG = r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta(?:\.([1-9][0-9]*))?)?"
 # Each reviewed Follow bundle has its own path + content manifest. An
 # unrecognized build must not silently widen the public file allowlist.
 FOLLOW_SETS = {
+    "v0.2.0": "84a71b7387885270cc2c91758fe882432cfb3b11e1f5103a463dc033cda7cc93",
     "v0.1.6-beta": "0c6752cabe7cade1bd8767eb7d3f2458ddb2aa813c6d162527aafe93537c5d5b",
 }
 FOLLOW = APP + "/follow/"
 CV2 = FOLLOW + "_internal/cv2/cv2.pyd"
 EMPTY_MARKER = FOLLOW + "_internal/numpy-2.5.4.dist-info/REQUESTED"
+# The game sync component is adapted from MIT licensed code, so its notices are required.
+SYNC = APP + "/sync/"
+SYNC_EXE = SYNC + "Sync.exe"
+SYNC_NOTICES = {SYNC + "licenses/reliquary-archiver.txt", SYNC + "licenses/reliquary.txt"}
+SYNC_FILES = SYNC_NOTICES | {SYNC_EXE, SYNC + "licenses/ThirdParty.txt"}
 PUBLIC_FILES = {
-    "README.md", "images/replay.png", ".github/workflows/distribution.yml",
+    "README.md", ".github/workflows/distribution.yml",
+    # Older release tags still contain the PNG.
+    "images/replay.png", "images/icon.png", "images/search.webp", "images/lineup.webp",
+    "images/character.webp", "images/replay.webp", "images/accounts.webp",
     ".github/distribution/verify.py", ".github/distribution/test_verify.py",
     ".github/ISSUE_TEMPLATE/01-calculation.md", ".github/ISSUE_TEMPLATE/02-search.md",
     ".github/ISSUE_TEMPLATE/03-desktop.md", ".github/ISSUE_TEMPLATE/04-suggestion.md",
@@ -126,6 +140,10 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def image_set(tag):
+    return next((count, value) for since, count, value in IMAGE_SETS if version(tag) >= version(since))
+
+
 def validate_release(row):
     tag = row["tag_name"]
     kind = ART if tag == "portraits" else WINDOWS
@@ -184,10 +202,14 @@ def zip_files(archive, budget, *, follow=False):
     return sorted(entry.filename for entry in entries)
 
 
-def check_program(data, tag):
+def check_windows_x64(data):
     offset = int.from_bytes(data[60:64], "little")
     require(data.startswith(b"MZ") and data[offset:offset+6] == b"PE\0\0\x64\x86",
             "Expected a Windows x64 application")
+
+
+def check_program(data, tag):
+    check_windows_x64(data)
     found = re.findall(rb'const APP_VERSION = "(v[0-9a-z.-]+)"', data)
     # Public builds can replace the HTML template version at runtime. Check
     # the compiled version bound to this distribution channel, not arbitrary
@@ -204,8 +226,12 @@ def inspect_package(path, tag):
         follow = not art and version(tag) >= version("v0.1.6-beta")
         budget = (512 if art else 384 if follow else 256) * MIB
         names = zip_files(archive, budget, follow=follow)
-        base_count = sum(not n.startswith(FOLLOW) for n in names)
-        require(base_count == (99 if art else 1102), "Unexpected ZIP member count")
+        base_count = sum(not n.startswith((FOLLOW, SYNC)) for n in names)
+        sync = not art and version(tag) >= version("v0.2.0-beta")
+        require({n for n in names if n.startswith(SYNC)} == (SYNC_FILES if sync else set()),
+                "Unexpected or missing game sync files")
+        expected, manifest = (99, None) if art else image_set(tag)
+        require(base_count == expected, "Unexpected ZIP member count")
         images = hashlib.sha256()
         helper = hashlib.sha256()
         for name in names:
@@ -218,6 +244,11 @@ def inspect_package(path, tag):
             elif name == f"{APP}/README-使用说明.md":
                 require(data.decode("utf-8-sig").startswith("# 星铁排轴计算器使用说明"),
                         "Unexpected player guide")
+            elif name == SYNC_EXE:
+                check_windows_x64(data)
+            elif name in SYNC_FILES:
+                require(name not in SYNC_NOTICES or b"IceDynamix" in data and b"MIT License" in data,
+                        "Missing copyright notice of the game sync component")
             elif follow and name.startswith(FOLLOW):
                 helper.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
             else:
@@ -226,10 +257,10 @@ def inspect_package(path, tag):
         if follow:
             require(tag in FOLLOW_SETS, f"{tag}: no reviewed Follow manifest")
             require(helper.hexdigest() == FOLLOW_SETS[tag], "Follow component manifest changed")
-            print(f"Verified Follow manifest: {len(names) - base_count} files")
+            print(f"Verified Follow manifest: {sum(n.startswith(FOLLOW) for n in names)} files")
         if not art:
             require(f"{APP}/{APP}.exe" in names and f"{APP}/README-使用说明.md" in names
-                    and images.hexdigest() == IMAGE_SET, "Desktop image manifest changed")
+                    and images.hexdigest() == manifest, "Desktop image manifest changed")
 
 
 def check_source(tag, temp):

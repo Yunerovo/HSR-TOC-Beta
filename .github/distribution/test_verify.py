@@ -59,8 +59,10 @@ class ReleaseChecks(unittest.TestCase):
                 ci.validate_release(row)
 
     def test_public_paths(self):
-        self.assertTrue(ci.public_file("notes/v0.1.1-beta.md"))
-        for name in ("src/main.rs", "account.json", "HANDOVER.md", "notes/internal.md"):
+        for name in ("notes/v0.1.1-beta.md", "images/icon.png", "images/search.webp"):
+            self.assertTrue(ci.public_file(name))
+        for name in ("src/main.rs", "account.json", "account/1.json", "HANDOVER.md", "notes/internal.md",
+                     "images/other.png"):
             self.assertFalse(ci.public_file(name))
 
     def test_sidecar_must_match_file(self):
@@ -141,7 +143,7 @@ class ReleaseChecks(unittest.TestCase):
 
         good = {name: b"helper"}
         exe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b'PE\0\0\x64\x86'
-        with tempfile.TemporaryDirectory() as folder, patch.object(ci, "IMAGE_SET", manifest(images)), \
+        with tempfile.TemporaryDirectory() as folder, patch.object(ci, "IMAGE_SETS", [("v0.1.0-beta", 1102, manifest(images))]), \
                 patch.dict(ci.FOLLOW_SETS, {tag: manifest(good)}):
             package = Path(folder) / "mock.zip"
             for bundle in (good, {}, {name: b"changed"}, {**good, ci.FOLLOW + "my_account.json": b"{}"}):
@@ -155,6 +157,51 @@ class ReleaseChecks(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, "Follow component"):
                         ci.inspect_package(package, tag)
+
+    def test_image_set_follows_the_release_that_added_files(self):
+        old, new = ci.IMAGE_SETS[-1], ci.IMAGE_SETS[0]
+        for tag, row in (("v0.1.0-beta", old), ("v0.1.6-beta", old), ("v0.2.0-beta", new),
+                         ("v0.2.0", new), ("v1.0.0", new)):
+            self.assertEqual(ci.image_set(tag), row[1:])
+
+    def test_sync_component_needs_its_notices_and_nothing_else(self):
+        tag = "v0.2.0"
+        exe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b'PE\0\0\x64\x86'
+        images = {ci.APP + f"/assets/{i}.png": b"image" for i in range(1100)}
+        notice = b"MIT License\nCopyright (c) 2024 IceDynamix"
+        good = {name: notice for name in ci.SYNC_FILES} | {ci.SYNC_EXE: exe}
+        helper = {ci.FOLLOW + "Follow.exe": b"helper"}
+
+        def manifest(items):
+            h = hashlib.sha256()
+            for path, data in sorted(items.items()):
+                h.update(path.encode() + b"\0" + hashlib.sha256(data).digest())
+            return h.hexdigest()
+
+        dropped = dict(good)
+        del dropped[ci.SYNC + "licenses/reliquary.txt"]
+        cases = (
+            (good, tag, None),
+            (dropped, tag, "game sync files"),
+            ({**good, ci.SYNC + "capture.log": b"data"}, tag, "game sync files"),
+            ({**good, ci.SYNC + "licenses/reliquary.txt": b"MIT License"}, tag, "copyright notice"),
+            ({**good, ci.SYNC_EXE: b"script"}, tag, "Windows x64"),
+            (good, "v0.1.6-beta", "game sync files"),
+        )
+        with tempfile.TemporaryDirectory() as folder, patch.object(ci, "IMAGE_SETS", [("v0.1.0-beta", 1102, manifest(images))]), \
+                patch.dict(ci.FOLLOW_SETS, {t: manifest(helper) for t in (tag, "v0.1.6-beta")}):
+            package = Path(folder) / "mock.zip"
+            for sync, version, problem in cases:
+                with ZipFile(package, "w") as out:
+                    out.writestr(f"{ci.APP}/{ci.APP}.exe", exe + f'const APP_VERSION = "{version}"'.encode())
+                    out.writestr(f"{ci.APP}/README-使用说明.md", "# 星铁排轴计算器使用说明")
+                    for name, data in {**images, **helper, **sync}.items():
+                        out.writestr(name, data)
+                if problem is None:
+                    ci.inspect_package(package, version)
+                else:
+                    with self.assertRaisesRegex(ValueError, problem):
+                        ci.inspect_package(package, version)
 
     def test_metadata_fallback_never_authenticates_downloads(self):
         error = ci.HTTPError(ci.FEED, 403, "limited", {}, None)
