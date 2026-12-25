@@ -323,7 +323,6 @@ def check_downloads(row, temp):
     return "\n".join(lines)
 
 
-
 def main():
     check_repository()
     event = os.getenv("EVENT_TAG", "")
@@ -334,14 +333,13 @@ def main():
         latest, releases = select(json.loads(page.read_bytes()), event)
         print(f"Newest update visible to players: {latest}")
         # The updater reads the first page. Fixed artwork may eventually age off it.
-        if "portraits" not in releases:
-            download(FEED + "/tags/portraits", page, 256 * 1024)
-            row = json.loads(page.read_bytes())
-            require(validate_release(row) == "portraits", "Missing portrait release")
-            releases["portraits"] = row
-        selected = {latest, "portraits"}
-        if ART_V2 in releases:
-            selected.add(ART_V2)
+        for tag in ART_PACKS:
+            if tag not in releases:
+                download(FEED + "/tags/" + tag, page, 256 * 1024)
+                row = json.loads(page.read_bytes())
+                require(validate_release(row) == tag, "Missing portrait release")
+                releases[tag] = row
+        selected = {latest, *ART_PACKS}
         if event:
             selected.add(event)
         if os.getenv("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch"):

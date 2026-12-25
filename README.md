@@ -51,7 +51,13 @@
 2. 完整解压到新文件夹，保留里面的 `assets`、`follow` 和 `sync`。
 3. 双击 `HSR-Timeline-Solver.exe`。
 
-首次打开时，程序会下载 99 张角色立绘，约 362 MiB，建议预留 800 MiB 空间。可以选「后台下载」先用着，也可以取消，之后到「设置 → 角色立绘」继续。没有立绘的角色显示头像，不影响计算，艾莲和耀嘉音暂时也是这样。网络不便时可以[手动下载立绘包](https://github.com/Yunerovo/HSR-TOC-Beta/releases/download/portraits/HSR-Portraits.zip)，把其中的「角色立绘」文件夹解压到程序旁。
+### 角色立绘
+
+已下载 99 张立绘的用户只需[下载艾莲、耀嘉音增量包（7.5 MiB）](https://github.com/Yunerovo/HSR-TOC-Beta/releases/download/portraits-v2/HSR-Portraits-99-to-101.zip)。首次安装或缺少其他立绘时，可直接[下载 101 张完整包（369 MiB）](https://github.com/Yunerovo/HSR-TOC-Beta/releases/download/portraits-v2/HSR-Portraits-101.zip)。
+
+退出程序，将包内的 `角色立绘` 文件夹解压到 `HSR-Timeline-Solver.exe` 旁，保留原来的 `local/portraits-v1`，再打开程序。两个包任选其一，校验文件见[立绘资源页](https://github.com/Yunerovo/HSR-TOC-Beta/releases/tag/portraits-v2)。
+
+v0.2.0 的自动下载仍使用[原版 99 张包](https://github.com/Yunerovo/HSR-TOC-Beta/releases/tag/portraits)。这个版本已经支持手动补入两张立绘，无需重新安装程序。
 
 程序没有代码签名，Windows 可能提示「未知发布者」。请只从本仓库的 Releases 下载，并用同名 `.sha256` 文件核对。在下载目录打开 PowerShell，运行下面的命令，结果应与 `.sha256` 文件里的一致：
 
@@ -111,7 +117,7 @@ Get-FileHash .\HSR-Timeline-Solver-windows-x64.zip -Algorithm SHA256
 ## 升级和备份
 
 1. 退出旧版，把新版解压到**新文件夹**，旧文件夹先留着。
-2. 把旧文件夹里的 `my_roster.json`、`my_battle.json` 和 `account` 文件夹复制到新程序旁。已自动下载立绘的，可以一并复制 `local/portraits-v1`。
+2. 把旧文件夹里的 `my_roster.json`、`my_battle.json` 和 `account` 文件夹复制到新程序旁。已安装立绘的，请一并复制 `local/portraits-v1` 和手动解压的 `角色立绘` 文件夹（如有）。
 3. 打开新版，核对角色和阵容。有异常就退出新版，继续用旧文件夹里的程序。
 
 **从 v0.1.x 升级**　账号数据会丢失，请重新同步或导入每个账号，阵容和本地配装会保留。计算内核也已更新，旧攻略需要重新搜轴。
