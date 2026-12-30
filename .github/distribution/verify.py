@@ -31,6 +31,7 @@ ART_DIGESTS = {
 MIB = 1024 * 1024
 # Independent baselines from public, previously verified downloads.
 PINS = {
+    "v0.2.6": "b5e380b6b6155503ffb7b38a7f0552a3e6001b20b6e44cdaac243e60083adc43",
     "v0.2.5": "0b82b2f41b936d97351fe1f9a5ab86ae735281e2c4ac6b6ef6552114e1e61dd4",
     "v0.2.4": "a2c50ea9d41dce1ce3b7c6902f631913a2bac785a0f7a2796c6871a7c3b21d07",
     "v0.2.3": "dc31a69b035cd095c3d5f320a79d68d201c17c39595dddeb6fd2925f7e59bb5e",
@@ -54,6 +55,7 @@ TAG = r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta(?:\.([1-9][0-9]
 # Each reviewed Follow bundle has its own path + content manifest. An
 # unrecognized build must not silently widen the public file allowlist.
 FOLLOW_SETS = {
+    "v0.2.6": "3c2d6611285c87678b2da681b68973a31fe9d7d1e4d538e52a3c1eaa5f1e2758",
     "v0.2.5": "e7b0c2e6c94fdc686f50633df991f2a06af0ea5ea7cbecc28171953ea36b625e",
     "v0.2.4": "e769a7c6555d6ef3c956d73cb11f6791c8dcd017fec3de51acd49557ed4947b9",
     "v0.2.3": "0e93e2296bed62d5f0c3c7e5d24b65a1de1cf3960dd95a29349017cd311207de",
